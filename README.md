@@ -418,3 +418,5 @@ telespotter/
 <img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=0,2,2,5,30&height=100&section=footer"/>
 
 </div>
+
+Made by [justinhorn.pro](https://justinhorn.pro)
