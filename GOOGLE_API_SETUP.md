@@ -1,9 +1,9 @@
 # 🔑 Google Custom Search API Setup Guide
 
-TeleSpotter supports two modes for Google searches:
-
-1. **Web Scraping** (default) - No API key required, but may be rate-limited
-2. **Google Custom Search API** (recommended) - More reliable, requires API key
+Since **3.0.0**, Google is searched **only through the Google Custom Search JSON API**.
+Google's HTML results page now requires JavaScript, so HTML scraping was removed.
+Without `GOOGLE_API_KEY` and `GOOGLE_SEARCH_ENGINE_ID`, Google is skipped with a
+one-line notice (Bing and DuckDuckGo still run).
 
 This guide shows you how to set up the Google Custom Search API.
 
@@ -145,7 +145,7 @@ If the API is working, you should see:
 - No CAPTCHA errors
 - Faster responses
 
-If API credentials are not found, TeleSpotter will automatically fall back to web scraping (and you'll see this in debug mode).
+If API credentials are not found, TeleSpotter prints "Google skipped: set GOOGLE_API_KEY and GOOGLE_SEARCH_ENGINE_ID ..." and continues with the other engines.
 
 ---
 
@@ -162,9 +162,9 @@ If API credentials are not found, TeleSpotter will automatically fall back to we
 - [Pricing details](https://developers.google.com/custom-search/v1/overview#pricing)
 
 ### For TeleSpotter Usage
-- Each phone number search uses **4 queries** (4 formats)
-- Free tier = **25 phone numbers per day**
-- If you exceed the limit, TeleSpotter falls back to web scraping
+- Each phone number search uses **10 queries** (10 formats)
+- Free tier = **10 phone numbers per day**
+- If you exceed the limit, Google returns errors (visible with `-d`) until the quota resets
 
 ---
 
@@ -198,7 +198,7 @@ In [Google Cloud Console Credentials](https://console.cloud.google.com/apis/cred
 
 ## 🐛 Troubleshooting
 
-### "API key not found" - Using web scraping
+### "Google skipped" notice
 **Solution**: Set environment variables correctly
 ```bash
 export GOOGLE_API_KEY="your_key"
@@ -221,7 +221,7 @@ export GOOGLE_SEARCH_ENGINE_ID="your_cx"
 
 **Solutions**:
 - Wait until tomorrow (resets at midnight PT)
-- TeleSpotter will automatically fall back to web scraping
+- Bing and DuckDuckGo keep working in the meantime
 - Enable billing for more queries
 
 ### No results from API
@@ -233,38 +233,22 @@ export GOOGLE_SEARCH_ENGINE_ID="your_cx"
 1. Verify Search Engine ID
 2. In Programmable Search settings, enable "Search the entire web"
 
-### API works but getting fewer results than web scraping
+### Fewer Google results than expected
 **Cause**: Google Custom Search API returns max 10 results per request
 
 **Note**: This is a Google API limitation, not a TeleSpotter issue
 
 ---
 
-## 📊 Comparison: API vs Web Scraping
-
-| Feature | Web Scraping | Google API |
-|---------|--------------|------------|
-| **Setup** | None | API key required |
-| **Cost** | Free | 100/day free, then $5/1000 |
-| **Reliability** | May be blocked | Very reliable |
-| **Rate Limits** | Unpredictable | 100/day (free) |
-| **Results Quality** | Good | Excellent |
-| **Speed** | Fast | Very fast |
-| **CAPTCHAs** | Possible | Never |
-
----
-
-## 🔄 Switching Between Methods
-
-TeleSpotter automatically switches based on environment variables:
+## 🔄 Turning Google On/Off
 
 ```bash
-# Use API
+# Google on (API)
 export GOOGLE_API_KEY="..."
 export GOOGLE_SEARCH_ENGINE_ID="..."
 telespotter 5555551212
 
-# Use web scraping (unset variables)
+# Google off (it is skipped automatically without keys)
 unset GOOGLE_API_KEY
 unset GOOGLE_SEARCH_ENGINE_ID
 telespotter 5555551212
@@ -288,7 +272,7 @@ export GOOGLE_SEARCH_ENGINE_ID="a1b2c3d4e..."
 telespotter -s -n 10 "$1"
 
 echo ""
-echo "API searches used: 4 (for this phone number)"
+echo "API searches used: 10 (for this phone number)"
 echo "Remaining today: $((100 - searches_used))"
 ```
 
@@ -302,17 +286,16 @@ chmod +x search_with_api.sh
 
 ## 🎯 Recommendations
 
-### For Personal Use (< 25 searches/day)
+### For Personal Use (< 10 numbers/day)
 → Use the **free API tier**
 - Reliable results
 - No CAPTCHAs
 - Better quality
 
-### For Heavy Use (> 25 searches/day)
+### For Heavy Use (> 10 numbers/day)
 → Options:
 1. Enable billing for more API quota
-2. Use web scraping (free but may be rate-limited)
-3. Combine both: API during work hours, scraping for overflow
+2. Run without Google (`-e bing -e duckduckgo`) for overflow
 
 ### For Professional/Legal Work
 → Use the **paid API tier**
@@ -340,6 +323,6 @@ chmod +x search_with_api.sh
 
 ---
 
-**Remember**: TeleSpotter works perfectly fine without an API key! The web scraping fallback is automatic and seamless. The API just makes it more reliable and faster for heavy usage.
+**Remember**: TeleSpotter still works without an API key — it just skips Google and uses Bing and DuckDuckGo.
 
 Happy searching! 🔍

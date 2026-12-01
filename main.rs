@@ -16,13 +16,6 @@ mod dehashed;
 mod parser;
 mod analysis;
 
-// People search site modules
-mod whitepages;
-mod truepeoplesearch;
-mod fastpeoplesearch;
-mod thatsthem;
-mod usphonebook;
-
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 
@@ -30,7 +23,7 @@ use tokio::sync::Semaphore;
 const MAX_CONCURRENT_REQUESTS: usize = 4;
 
 use crate::phone::PhoneFormatter;
-use crate::search::{SearchResult, SearchConfig};
+use crate::search::{is_quoted, BlockedError, SearchConfig, SearchResult};
 use crate::analysis::PatternAnalyzer;
 
 const ASCII_LOGO: &str = r#"
@@ -40,7 +33,7 @@ const ASCII_LOGO: &str = r#"
    ██║   ██╔══╝  ██║     ██╔══╝  ╚════██║██╔═══╝ ██║   ██║   ██║      ██║   ██╔══╝  ██╔══██╗
    ██║   ███████╗███████╗███████╗███████║██║     ╚██████╔╝   ██║      ██║   ███████╗██║  ██║
    ╚═╝   ╚══════╝╚══════╝╚══════╝╚══════╝╚═╝      ╚═════╝    ╚═╝      ╚═╝   ╚══════╝╚═╝  ╚═╝
-                                                                              version 2.1
+                                                                              version 3.0.0 (beta)
 "#;
 
 /// Output format options
@@ -148,34 +141,6 @@ struct Args {
     /// Skip OSINT tool prompts (don't ask to run Sherlock/Blackbird)
     #[arg(long)]
     no_osint_prompts: bool,
-
-    /// Use random user agent for each request (helps avoid detection)
-    #[arg(long)]
-    random_ua: bool,
-
-    /// Search people lookup sites (Whitepages, TruePeopleSearch, etc.)
-    #[arg(short = 'p', long)]
-    people_search: bool,
-
-    /// Enable only Whitepages search (use with --people-search)
-    #[arg(long)]
-    whitepages: bool,
-
-    /// Enable only TruePeopleSearch (use with --people-search)
-    #[arg(long)]
-    truepeoplesearch: bool,
-
-    /// Enable only FastPeopleSearch (use with --people-search)
-    #[arg(long)]
-    fastpeoplesearch: bool,
-
-    /// Enable only ThatsThem search (use with --people-search)
-    #[arg(long)]
-    thatsthem: bool,
-
-    /// Enable only USPhoneBook search (use with --people-search)
-    #[arg(long)]
-    usphonebook: bool,
 }
 
 /// Helper to determine if an engine should be used
@@ -183,83 +148,21 @@ fn should_use_engine(engines: &[Engine], target: Engine) -> bool {
     engines.is_empty() || engines.contains(&Engine::All) || engines.contains(&target)
 }
 
-/// Search Google with retries
-async fn search_google_with_retry(
-    query: &str,
-    num_results: usize,
-    client: &reqwest::Client,
-    retries: usize,
-) -> anyhow::Result<Vec<SearchResult>> {
+/// Run a search with retries. A block/CAPTCHA page is not retried: retrying
+/// the same request right away just gets the same challenge.
+async fn with_retry<F, Fut>(retries: usize, mut f: F) -> anyhow::Result<Vec<SearchResult>>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<Vec<SearchResult>>>,
+{
     let mut last_error = None;
     for attempt in 0..=retries {
-        match google::search_with_config(query, num_results, client).await {
+        match f().await {
             Ok(results) => return Ok(results),
             Err(e) => {
-                last_error = Some(e);
-                if attempt < retries {
-                    sleep(Duration::from_millis(500 * (attempt as u64 + 1))).await;
+                if e.downcast_ref::<BlockedError>().is_some() {
+                    return Err(e);
                 }
-            }
-        }
-    }
-    Err(last_error.unwrap())
-}
-
-/// Search Bing with retries
-async fn search_bing_with_retry(
-    query: &str,
-    num_results: usize,
-    client: &reqwest::Client,
-    retries: usize,
-) -> anyhow::Result<Vec<SearchResult>> {
-    let mut last_error = None;
-    for attempt in 0..=retries {
-        match bing::search_with_config(query, num_results, client).await {
-            Ok(results) => return Ok(results),
-            Err(e) => {
-                last_error = Some(e);
-                if attempt < retries {
-                    sleep(Duration::from_millis(500 * (attempt as u64 + 1))).await;
-                }
-            }
-        }
-    }
-    Err(last_error.unwrap())
-}
-
-/// Search DuckDuckGo with retries
-async fn search_duckduckgo_with_retry(
-    query: &str,
-    num_results: usize,
-    client: &reqwest::Client,
-    retries: usize,
-) -> anyhow::Result<Vec<SearchResult>> {
-    let mut last_error = None;
-    for attempt in 0..=retries {
-        match duckduckgo::search_with_config(query, num_results, client).await {
-            Ok(results) => return Ok(results),
-            Err(e) => {
-                last_error = Some(e);
-                if attempt < retries {
-                    sleep(Duration::from_millis(500 * (attempt as u64 + 1))).await;
-                }
-            }
-        }
-    }
-    Err(last_error.unwrap())
-}
-
-/// Search Dehashed with retries
-async fn search_dehashed_with_retry(
-    query: &str,
-    client: &reqwest::Client,
-    retries: usize,
-) -> anyhow::Result<Vec<SearchResult>> {
-    let mut last_error = None;
-    for attempt in 0..=retries {
-        match dehashed::search_with_config(query, client).await {
-            Ok(results) => return Ok(results),
-            Err(e) => {
                 last_error = Some(e);
                 if attempt < retries {
                     sleep(Duration::from_millis(500 * (attempt as u64 + 1))).await;
@@ -275,56 +178,68 @@ async fn search_engine(
     engine: &str,
     query: &str,
     num_results: usize,
-    client: &reqwest::Client,
+    client: &wreq::Client,
     retries: usize,
 ) -> anyhow::Result<Vec<SearchResult>> {
     match engine {
-        "google" => search_google_with_retry(query, num_results, client, retries).await,
-        "bing" => search_bing_with_retry(query, num_results, client, retries).await,
-        "duckduckgo" => search_duckduckgo_with_retry(query, num_results, client, retries).await,
-        "dehashed" => search_dehashed_with_retry(query, client, retries).await,
+        "google" => with_retry(retries, || google::search_with_config(query, num_results, client)).await,
+        "bing" => with_retry(retries, || bing::search_with_config(query, num_results, client)).await,
+        "duckduckgo" => with_retry(retries, || duckduckgo::search_with_config(query, num_results, client)).await,
+        "dehashed" => with_retry(retries, || dehashed::search_with_config(query, client)).await,
         _ => Ok(Vec::new()),
     }
 }
 
-/// Search all enabled engines concurrently.
-/// A shared semaphore caps the number of simultaneous in-flight requests so we
-/// don't fire every engine (and now every format) at once.
-async fn search_concurrent(
-    query: &str,
-    num_results: usize,
-    client: &Arc<reqwest::Client>,
+/// Engines (display name, key) to run for one format.
+/// Google needs CSE keys; DuckDuckGo only gets unquoted formats (it challenges
+/// quoted queries); Dehashed only runs when explicitly requested; engines that
+/// already served a block page are skipped.
+fn engines_for_format(
+    format: &str,
     engines: &[Engine],
-    retries: usize,
-    semaphore: &Arc<Semaphore>,
-) -> Vec<(String, anyhow::Result<Vec<SearchResult>>)> {
-    let mut handles: Vec<(String, tokio::task::JoinHandle<anyhow::Result<Vec<SearchResult>>>)> =
-        Vec::new();
-
-    let spawn_engine = |name: &str, key: &'static str| {
-        let q = query.to_string();
-        let cl = Arc::clone(client);
-        let sem = Arc::clone(semaphore);
-        (name.to_string(), tokio::spawn(async move {
-            // Hold a permit for the duration of this engine's request(s).
-            let _permit = sem.acquire().await.expect("semaphore closed");
-            search_engine(key, &q, num_results, &cl, retries).await
-        }))
-    };
-
-    if should_use_engine(engines, Engine::Google) {
-        handles.push(spawn_engine("Google", "google"));
+    google_enabled: bool,
+    blocked: &std::collections::HashSet<String>,
+) -> Vec<(&'static str, &'static str)> {
+    let mut list = Vec::new();
+    if google_enabled {
+        list.push(("Google", "google"));
     }
     if should_use_engine(engines, Engine::Bing) {
-        handles.push(spawn_engine("Bing", "bing"));
+        list.push(("Bing", "bing"));
     }
-    if should_use_engine(engines, Engine::Duckduckgo) {
-        handles.push(spawn_engine("DuckDuckGo", "duckduckgo"));
+    if should_use_engine(engines, Engine::Duckduckgo) && !is_quoted(format) {
+        list.push(("DuckDuckGo", "duckduckgo"));
     }
     // Dehashed only runs when explicitly requested (needs an API key); it is not
     // part of the "all" default so a missing key doesn't add noise.
     if engines.contains(&Engine::Dehashed) {
-        handles.push(spawn_engine("Dehashed", "dehashed"));
+        list.push(("Dehashed", "dehashed"));
+    }
+    list.retain(|(name, _)| !blocked.contains(*name));
+    list
+}
+
+/// Search the given engines concurrently.
+/// A shared semaphore caps the number of simultaneous in-flight requests.
+async fn search_concurrent(
+    query: &str,
+    num_results: usize,
+    client: &Arc<wreq::Client>,
+    engines: &[(&'static str, &'static str)],
+    retries: usize,
+    semaphore: &Arc<Semaphore>,
+) -> Vec<(String, anyhow::Result<Vec<SearchResult>>)> {
+    let mut handles = Vec::new();
+    for (name, key) in engines {
+        let key: &'static str = key;
+        let q = query.to_string();
+        let cl = Arc::clone(client);
+        let sem = Arc::clone(semaphore);
+        handles.push((name.to_string(), tokio::spawn(async move {
+            // Hold a permit for the duration of this engine's request(s).
+            let _permit = sem.acquire().await.expect("semaphore closed");
+            search_engine(key, &q, num_results, &cl, retries).await
+        })));
     }
 
     let mut results = Vec::new();
@@ -564,16 +479,19 @@ async fn main() -> anyhow::Result<()> {
     // by reference/Arc to every search function instead of rebuilt per request).
     let config = SearchConfig {
         timeout_secs: args.timeout,
-        random_user_agent: args.random_ua,
     };
     let client = Arc::new(search::create_client_from_config(&config)?);
     let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS));
 
-    if args.random_ua && !args.quiet {
+    // Google = Custom Search API only. Skip it (with one notice) when keys are absent.
+    let google_enabled = should_use_engine(&args.engines, Engine::Google) && google::api_credentials().is_some();
+    if should_use_engine(&args.engines, Engine::Google) && !google_enabled {
         qprint!(args.quiet, args.no_color,
-            "Random user agent rotation enabled".green(),
-            "Random user agent rotation enabled");
+            "Google skipped: set GOOGLE_API_KEY and GOOGLE_SEARCH_ENGINE_ID to use the Custom Search API".yellow(),
+            "Google skipped: set GOOGLE_API_KEY and GOOGLE_SEARCH_ENGINE_ID to use the Custom Search API");
     }
+    // Engines that served a block page are logged once and skipped afterwards.
+    let mut blocked_engines: std::collections::HashSet<String> = std::collections::HashSet::new();
 
     // Store all results
     let mut all_results: HashMap<String, Vec<SearchResult>> = HashMap::new();
@@ -585,136 +503,47 @@ async fn main() -> anyhow::Result<()> {
             format!("[{}/{}] Searching: {}", i + 1, formats.len(), format));
 
         let mut format_results = Vec::new();
+        let run = engines_for_format(format, &args.engines, google_enabled, &blocked_engines);
 
-        if args.concurrent {
-            // Concurrent search mode
-            let results = search_concurrent(format, args.num_results, &client, &args.engines, args.retries, &semaphore).await;
-
-            for (engine_name, result) in results {
-                match result {
-                    Ok(res) => {
-                        let count = res.len();
-                        format_results.extend(res);
-                        qprint!(args.quiet, args.no_color,
-                            format!("  → {}: {} results", engine_name, count).green(),
-                            format!("  → {}: {} results", engine_name, count));
-                    }
-                    Err(e) if args.debug => {
-                        qprint!(args.quiet, args.no_color,
-                            format!("  → {}: Error: {}", engine_name, e).yellow(),
-                            format!("  → {}: Error: {}", engine_name, e));
-                    }
-                    Err(_) => {
-                        qprint!(args.quiet, args.no_color,
-                            format!("  → {}: 0 results", engine_name).yellow(),
-                            format!("  → {}: 0 results", engine_name));
-                    }
-                }
-            }
+        let outcomes: Vec<(String, anyhow::Result<Vec<SearchResult>>)> = if args.concurrent {
+            search_concurrent(format, args.num_results, &client, &run, args.retries, &semaphore).await
         } else {
-            // Sequential search mode
-            if should_use_engine(&args.engines, Engine::Google) {
-                qprint_inline!(args.quiet, args.no_color,
-                    "  → Searching Google... ".cyan(),
-                    "  → Searching Google... ");
-                match search_engine("google", format, args.num_results, &client, args.retries).await {
-                    Ok(results) => {
-                        let count = results.len();
-                        format_results.extend(results);
-                        qprint!(args.quiet, args.no_color,
-                            format!("({} results)", count).green(),
-                            format!("({} results)", count));
-                    }
-                    Err(e) if args.debug => {
-                        qprint!(args.quiet, args.no_color,
-                            format!("Error: {}", e).yellow(),
-                            format!("Error: {}", e));
-                    }
-                    Err(_) => {
-                        qprint!(args.quiet, args.no_color,
-                            "(0 results)".yellow(),
-                            "(0 results)");
-                    }
+            let mut out = Vec::new();
+            for (idx, (name, key)) in run.iter().enumerate() {
+                let res = search_engine(key, format, args.num_results, &client, args.retries).await;
+                out.push((name.to_string(), res));
+                if idx + 1 < run.len() {
+                    sleep(Duration::from_secs(args.delay)).await;
                 }
-                sleep(Duration::from_secs(args.delay)).await;
             }
+            out
+        };
 
-            if should_use_engine(&args.engines, Engine::Bing) {
-                qprint_inline!(args.quiet, args.no_color,
-                    "  → Searching Bing... ".cyan(),
-                    "  → Searching Bing... ");
-                match search_engine("bing", format, args.num_results, &client, args.retries).await {
-                    Ok(results) => {
-                        let count = results.len();
-                        format_results.extend(results);
-                        qprint!(args.quiet, args.no_color,
-                            format!("({} results)", count).green(),
-                            format!("({} results)", count));
-                    }
-                    Err(e) if args.debug => {
-                        qprint!(args.quiet, args.no_color,
-                            format!("Error: {}", e).yellow(),
-                            format!("Error: {}", e));
-                    }
-                    Err(_) => {
-                        qprint!(args.quiet, args.no_color,
-                            "(0 results)".yellow(),
-                            "(0 results)");
-                    }
+        for (engine_name, result) in outcomes {
+            match result {
+                Ok(res) => {
+                    let count = res.len();
+                    format_results.extend(res);
+                    qprint!(args.quiet, args.no_color,
+                        format!("  → {}: {} results", engine_name, count).green(),
+                        format!("  → {}: {} results", engine_name, count));
                 }
-                sleep(Duration::from_secs(args.delay)).await;
-            }
-
-            if should_use_engine(&args.engines, Engine::Duckduckgo) {
-                qprint_inline!(args.quiet, args.no_color,
-                    "  → Searching DuckDuckGo... ".cyan(),
-                    "  → Searching DuckDuckGo... ");
-                match search_engine("duckduckgo", format, args.num_results, &client, args.retries).await {
-                    Ok(results) => {
-                        let count = results.len();
-                        format_results.extend(results);
-                        qprint!(args.quiet, args.no_color,
-                            format!("({} results)", count).green(),
-                            format!("({} results)", count));
-                    }
-                    Err(e) if args.debug => {
-                        qprint!(args.quiet, args.no_color,
-                            format!("Error: {}", e).yellow(),
-                            format!("Error: {}", e));
-                    }
-                    Err(_) => {
-                        qprint!(args.quiet, args.no_color,
-                            "(0 results)".yellow(),
-                            "(0 results)");
-                    }
+                Err(e) if e.downcast_ref::<BlockedError>().is_some() => {
+                    // Log once, then skip this engine for the remaining formats.
+                    qprint!(args.quiet, args.no_color,
+                        format!("  → {}: {} (skipping it for remaining formats)", engine_name, e).yellow(),
+                        format!("  → {}: {} (skipping it for remaining formats)", engine_name, e));
+                    blocked_engines.insert(engine_name);
                 }
-                sleep(Duration::from_secs(args.delay)).await;
-            }
-
-            // Dehashed only runs when explicitly requested (needs DEHASHED_API_KEY);
-            // not part of the "all" default so a missing key doesn't add noise.
-            if args.engines.contains(&Engine::Dehashed) {
-                qprint_inline!(args.quiet, args.no_color,
-                    "  → Searching Dehashed... ".cyan(),
-                    "  → Searching Dehashed... ");
-                match search_engine("dehashed", format, args.num_results, &client, args.retries).await {
-                    Ok(results) => {
-                        let count = results.len();
-                        format_results.extend(results);
-                        qprint!(args.quiet, args.no_color,
-                            format!("({} results)", count).green(),
-                            format!("({} results)", count));
-                    }
-                    Err(e) if args.debug => {
-                        qprint!(args.quiet, args.no_color,
-                            format!("Error: {}", e).yellow(),
-                            format!("Error: {}", e));
-                    }
-                    Err(_) => {
-                        qprint!(args.quiet, args.no_color,
-                            "(0 results)".yellow(),
-                            "(0 results)");
-                    }
+                Err(e) if args.debug => {
+                    qprint!(args.quiet, args.no_color,
+                        format!("  → {}: Error: {}", engine_name, e).yellow(),
+                        format!("  → {}: Error: {}", engine_name, e));
+                }
+                Err(_) => {
+                    qprint!(args.quiet, args.no_color,
+                        format!("  → {}: 0 results", engine_name).yellow(),
+                        format!("  → {}: 0 results", engine_name));
                 }
             }
         }
@@ -747,166 +576,6 @@ async fn main() -> anyhow::Result<()> {
             sleep(Duration::from_secs(wait_time)).await;
         } else if !args.quiet {
             println!();
-        }
-    }
-
-    // People search sites (if enabled)
-    if args.people_search {
-        qprint!(args.quiet, args.no_color,
-            "\nSearching people lookup sites...".magenta().bold(),
-            "\nSearching people lookup sites...");
-
-        let phone_digits: String = phone_number.chars().filter(|c| c.is_numeric()).collect();
-        let mut people_results: Vec<SearchResult> = Vec::new();
-
-        // Determine which sites to search (if none specified, search all)
-        let search_all = !args.whitepages && !args.truepeoplesearch &&
-                        !args.fastpeoplesearch && !args.thatsthem && !args.usphonebook;
-
-        // Whitepages
-        if search_all || args.whitepages {
-            qprint_inline!(args.quiet, args.no_color,
-                "  → Searching Whitepages... ".cyan(),
-                "  → Searching Whitepages... ");
-            match whitepages::search_with_config(&phone_digits, &client).await {
-                Ok(results) => {
-                    let count = results.len();
-                    people_results.extend(results);
-                    qprint!(args.quiet, args.no_color,
-                        format!("({} results)", count).green(),
-                        format!("({} results)", count));
-                }
-                Err(e) if args.debug => {
-                    qprint!(args.quiet, args.no_color,
-                        format!("Error: {}", e).yellow(),
-                        format!("Error: {}", e));
-                }
-                Err(_) => {
-                    qprint!(args.quiet, args.no_color,
-                        "(0 results)".yellow(),
-                        "(0 results)");
-                }
-            }
-            sleep(Duration::from_secs(args.delay)).await;
-        }
-
-        // TruePeopleSearch
-        if search_all || args.truepeoplesearch {
-            qprint_inline!(args.quiet, args.no_color,
-                "  → Searching TruePeopleSearch... ".cyan(),
-                "  → Searching TruePeopleSearch... ");
-            match truepeoplesearch::search_with_config(&phone_digits, &client).await {
-                Ok(results) => {
-                    let count = results.len();
-                    people_results.extend(results);
-                    qprint!(args.quiet, args.no_color,
-                        format!("({} results)", count).green(),
-                        format!("({} results)", count));
-                }
-                Err(e) if args.debug => {
-                    qprint!(args.quiet, args.no_color,
-                        format!("Error: {}", e).yellow(),
-                        format!("Error: {}", e));
-                }
-                Err(_) => {
-                    qprint!(args.quiet, args.no_color,
-                        "(0 results)".yellow(),
-                        "(0 results)");
-                }
-            }
-            sleep(Duration::from_secs(args.delay)).await;
-        }
-
-        // FastPeopleSearch
-        if search_all || args.fastpeoplesearch {
-            qprint_inline!(args.quiet, args.no_color,
-                "  → Searching FastPeopleSearch... ".cyan(),
-                "  → Searching FastPeopleSearch... ");
-            match fastpeoplesearch::search_with_config(&phone_digits, &client).await {
-                Ok(results) => {
-                    let count = results.len();
-                    people_results.extend(results);
-                    qprint!(args.quiet, args.no_color,
-                        format!("({} results)", count).green(),
-                        format!("({} results)", count));
-                }
-                Err(e) if args.debug => {
-                    qprint!(args.quiet, args.no_color,
-                        format!("Error: {}", e).yellow(),
-                        format!("Error: {}", e));
-                }
-                Err(_) => {
-                    qprint!(args.quiet, args.no_color,
-                        "(0 results)".yellow(),
-                        "(0 results)");
-                }
-            }
-            sleep(Duration::from_secs(args.delay)).await;
-        }
-
-        // ThatsThem
-        if search_all || args.thatsthem {
-            qprint_inline!(args.quiet, args.no_color,
-                "  → Searching ThatsThem... ".cyan(),
-                "  → Searching ThatsThem... ");
-            match thatsthem::search_with_config(&phone_digits, &client).await {
-                Ok(results) => {
-                    let count = results.len();
-                    people_results.extend(results);
-                    qprint!(args.quiet, args.no_color,
-                        format!("({} results)", count).green(),
-                        format!("({} results)", count));
-                }
-                Err(e) if args.debug => {
-                    qprint!(args.quiet, args.no_color,
-                        format!("Error: {}", e).yellow(),
-                        format!("Error: {}", e));
-                }
-                Err(_) => {
-                    qprint!(args.quiet, args.no_color,
-                        "(0 results)".yellow(),
-                        "(0 results)");
-                }
-            }
-            sleep(Duration::from_secs(args.delay)).await;
-        }
-
-        // USPhoneBook
-        if search_all || args.usphonebook {
-            qprint_inline!(args.quiet, args.no_color,
-                "  → Searching USPhoneBook... ".cyan(),
-                "  → Searching USPhoneBook... ");
-            match usphonebook::search_with_config(&phone_digits, &client).await {
-                Ok(results) => {
-                    let count = results.len();
-                    people_results.extend(results);
-                    qprint!(args.quiet, args.no_color,
-                        format!("({} results)", count).green(),
-                        format!("({} results)", count));
-                }
-                Err(e) if args.debug => {
-                    qprint!(args.quiet, args.no_color,
-                        format!("Error: {}", e).yellow(),
-                        format!("Error: {}", e));
-                }
-                Err(_) => {
-                    qprint!(args.quiet, args.no_color,
-                        "(0 results)".yellow(),
-                        "(0 results)");
-                }
-            }
-        }
-
-        // Add people search results to all_results
-        if !people_results.is_empty() {
-            qprint!(args.quiet, args.no_color,
-                format!("  ✓ Total from people search sites: {} results\n", people_results.len()).green(),
-                format!("  Total from people search sites: {} results\n", people_results.len()));
-            all_results.insert("People Search Sites".to_string(), people_results);
-        } else {
-            qprint!(args.quiet, args.no_color,
-                "  No results from people search sites\n".yellow(),
-                "  No results from people search sites\n");
         }
     }
 
@@ -966,15 +635,16 @@ async fn main() -> anyhow::Result<()> {
                 fs::write(&filename, serde_json::to_string_pretty(&output)?)?;
             }
             OutputFormat::Csv => {
-                let mut csv_content = String::from("Source,Title,Snippet\n");
+                let mut csv_content = String::from("Source,Title,Snippet,URL\n");
                 for results in all_results.values() {
                     for result in results {
                         // Escape quotes by doubling them and escape newlines
                         let title = result.title.replace('"', "\"\"").replace('\n', " ").replace('\r', "");
                         let snippet = result.snippet.replace('"', "\"\"").replace('\n', " ").replace('\r', "");
                         let source = result.source.replace('"', "\"\"");
-                        csv_content.push_str(&format!("\"{}\",\"{}\",\"{}\"\n",
-                            source, title, snippet));
+                        let url = result.url.replace('"', "\"\"");
+                        csv_content.push_str(&format!("\"{}\",\"{}\",\"{}\",\"{}\"\n",
+                            source, title, snippet, url));
                     }
                 }
                 fs::write(&filename, csv_content)?;
@@ -1021,6 +691,9 @@ async fn main() -> anyhow::Result<()> {
                     txt_content.push_str(&format!("Format: {}\n", format));
                     for result in results {
                         txt_content.push_str(&format!("  [{}] {}\n", result.source, result.title));
+                        if !result.url.is_empty() {
+                            txt_content.push_str(&format!("       {}\n", result.url));
+                        }
                         if !result.snippet.is_empty() {
                             txt_content.push_str(&format!("       {}\n", result.snippet));
                         }

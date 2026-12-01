@@ -1,17 +1,16 @@
 # 🎯 TeleSpotter - Quick API Reference
 
-## Two Ways to Use TeleSpotter
+## Two Ways to Use TeleSpotter (3.0.0 beta)
 
-### 1. Web Scraping (Default - No Setup)
+### 1. No Keys (Bing + DuckDuckGo only)
 ```bash
 telespotter 5555551212
 ```
 - ✅ No API key needed
-- ✅ Works immediately
-- ⚠️ May be rate-limited
-- ⚠️ Possible CAPTCHAs
+- ⚠️ Google is skipped (one-line notice) — since 3.0.0 Google is API-only;
+  its HTML results page needs JavaScript, so scraping was removed
 
-### 2. Google API (Recommended - Better Results)
+### 2. Google API (Recommended - Adds Google)
 ```bash
 export GOOGLE_API_KEY="AIzaSyD..."
 export GOOGLE_SEARCH_ENGINE_ID="a1b2c3d4e..."
@@ -86,8 +85,8 @@ source ~/.bashrc
     │             │
     ▼             ▼
 ┌───────┐    ┌─────────┐
-│  API  │    │   Web   │
-│ Mode  │    │ Scraping│
+│  API  │    │ Google  │
+│ Mode  │    │ skipped │
 └───────┘    └─────────┘
 ```
 
@@ -102,8 +101,8 @@ telespotter -d 5555551212
 ```
 
 Look for:
-- **API Mode**: "Using Google Custom Search API"
-- **Scraping Mode**: No message (default behavior)
+- **API Mode**: Google results appear per format
+- **No keys**: one-line notice "Google skipped: set GOOGLE_API_KEY and GOOGLE_SEARCH_ENGINE_ID..." (Google HTML scraping was removed in 3.0.0 — Google's results page needs JavaScript now)
 
 ---
 
@@ -112,10 +111,10 @@ Look for:
 ### Free Tier (Default)
 - 100 searches per day
 - Resets at midnight Pacific Time
-- 4 queries per phone number = **25 numbers/day**
+- 10 queries per phone number = **10 numbers/day**
 
 ### When You Hit the Limit
-TeleSpotter **automatically switches** to web scraping!
+Google returns errors (shown with `-d`) until the quota resets; Bing and DuckDuckGo keep working.
 
 ### Need More?
 Enable billing in Google Cloud Console:
@@ -148,12 +147,10 @@ Common issues:
 - API not enabled → Enable "Custom Search API"
 - Quota exceeded → Wait until tomorrow or enable billing
 
-### Want to force web scraping?
+### Want to run without Google?
 ```bash
-# Temporarily unset
-unset GOOGLE_API_KEY
-unset GOOGLE_SEARCH_ENGINE_ID
-telespotter 5555551212
+# Skip Google entirely
+telespotter -e bing -e duckduckgo 5555551212
 ```
 
 ---
@@ -178,11 +175,11 @@ telespotter 5555551212
 
 | Usage | Searches/Day | Phone #s/Day | Cost |
 |-------|--------------|--------------|------|
-| Light | 0-100 | 0-25 | **FREE** |
-| Medium | 100-500 | 25-125 | $2/day |
-| Heavy | 500-1000 | 125-250 | $4.50/day |
+| Light | 0-100 | 0-10 | **FREE** |
+| Medium | 100-500 | 10-50 | $2/day |
+| Heavy | 500-1000 | 50-100 | $4.50/day |
 
-Each phone number = 4 searches (4 format variations)
+Each phone number = 10 searches (10 format variations)
 
 ---
 
@@ -195,6 +192,6 @@ Each phone number = 4 searches (4 format variations)
 
 ---
 
-**Remember**: TeleSpotter works great without API! The web scraping is reliable for moderate use. API is just for heavy users who want guaranteed availability.
+**Remember**: Since 3.0.0 Google is API-only. Without keys TeleSpotter still searches Bing and DuckDuckGo.
 
 🔍 Happy searching!

@@ -33,7 +33,7 @@ Total: ~835 lines of Rust code
 
 ✅ **All Original Features**
 - Multi-engine search (Google, Bing, DuckDuckGo)
-- 4 phone number format variations
+- 10 phone number format variations
 - Name extraction with smart filtering
 - Location extraction (states, cities, zip codes)
 - Pattern frequency analysis
@@ -184,7 +184,7 @@ match google::search(format, num_results).await {
 All dependencies are well-maintained, popular crates:
 
 - `tokio` - Async runtime (38M downloads)
-- `reqwest` - HTTP client (32M downloads)
+- `wreq` + `wreq-util` - HTTP client with Chrome browser emulation
 - `scraper` - HTML parsing (5M downloads)
 - `clap` - CLI parsing (45M downloads)
 - `colored` - Terminal colors (12M downloads)

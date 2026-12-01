@@ -88,12 +88,12 @@ $ telespot 2155551234
 [ASCII art continues...]
 
 Generating search formats...
-Generated 4 search format variations
+Generated 10 search format variations
 
-[1/4] Searching: 215-555-1234
-  → Searching Google... (5 results)
-  → Searching Bing... (3 results)
-  → Searching DuckDuckGo... (4 results)
+[1/10] Searching: 215-555-1234
+  → Google: 5 results
+  → Bing: 3 results
+  → DuckDuckGo: 4 results
   ✓ Total: 12 results for this format
   ⏳ Waiting 3 seconds...
 

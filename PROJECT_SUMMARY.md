@@ -10,7 +10,7 @@ Complete rewrite of TeleSpot from Python to Rust, maintaining full feature parit
 
 1. **Phone Number Formatting** (`src/phone.rs`)
    - Parses 10 and 11 digit phone numbers
-   - Generates 4 search format variations
+   - Generates 10 search format variations
    - Strips non-digit characters automatically
    - Validates input
 

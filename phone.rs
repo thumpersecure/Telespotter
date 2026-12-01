@@ -4,7 +4,6 @@ pub struct PhoneFormatter {
     area: String,
     prefix: String,
     line: String,
-    country: String,
 }
 
 impl PhoneFormatter {
@@ -12,19 +11,17 @@ impl PhoneFormatter {
         // Strip non-digit characters
         let digits: String = phone_number.chars().filter(|c| c.is_numeric()).collect();
 
-        let (area, prefix, line, country) = if digits.len() == 11 && digits.starts_with('1') {
+        let (area, prefix, line) = if digits.len() == 11 && digits.starts_with('1') {
             (
                 digits[1..4].to_string(),
                 digits[4..7].to_string(),
                 digits[7..11].to_string(),
-                "1".to_string(),
             )
         } else if digits.len() == 10 {
             (
                 digits[0..3].to_string(),
                 digits[3..6].to_string(),
                 digits[6..10].to_string(),
-                "1".to_string(),
             )
         } else {
             return Err(anyhow!("Error: Phone number must be 10 or 11 digits"));
@@ -34,7 +31,6 @@ impl PhoneFormatter {
             area,
             prefix,
             line,
-            country,
         })
     }
 
@@ -45,14 +41,14 @@ impl PhoneFormatter {
             format!("{}-{}-{}", a, p, l),      // 215-555-1234
             format!("{}{}{}", a, p, l),        // 2155551234
             format!("({}) {}-{}", a, p, l),    // (215) 555-1234
-            format!("+1{}-{}-{}", a, p, l),    // +1215-555-1234
+            format!("+1{}{}{}", a, p, l),      // +12155551234 (E.164)
             // 4 quoted (exact-match) formats
             format!("\"{}-{}-{}\"", a, p, l),   // "215-555-1234"
             format!("\"{}{}{}\"", a, p, l),     // "2155551234"
             format!("\"({}) {}-{}\"", a, p, l), // "(215) 555-1234"
-            format!("\"+1{}-{}-{}\"", a, p, l), // "+1215-555-1234"
+            format!("\"+1 {}-{}-{}\"", a, p, l), // "+1 215-555-1234" (international)
             // 2 special formats
-            format!("({}-{}-{})", a, p, l),     // (215-555-1234)
+            format!("+1 {}-{}-{}", a, p, l),    // +1 215-555-1234 (international)
             format!("\"{}.{}.{}\"", a, p, l),   // "215.555.1234"
         ]
     }
@@ -70,10 +66,37 @@ mod tests {
         assert_eq!(formats[0], "555-555-1212");
         assert_eq!(formats[1], "5555551212");
         assert_eq!(formats[2], "(555) 555-1212");
-        assert_eq!(formats[3], "+1555-555-1212");
+        assert_eq!(formats[3], "+15555551212");
         assert_eq!(formats[4], "\"555-555-1212\"");
+        assert_eq!(formats[5], "\"5555551212\"");
         assert_eq!(formats[6], "\"(555) 555-1212\"");
+        assert_eq!(formats[7], "\"+1 555-555-1212\"");
+        assert_eq!(formats[8], "+1 555-555-1212");
         assert_eq!(formats[9], "\"555.555.1212\"");
+    }
+
+    #[test]
+    fn test_format_list() {
+        let formats = PhoneFormatter::new("2155551234").unwrap().generate_formats();
+        let expected = vec![
+            "215-555-1234",
+            "2155551234",
+            "(215) 555-1234",
+            "+12155551234",
+            "\"215-555-1234\"",
+            "\"2155551234\"",
+            "\"(215) 555-1234\"",
+            "\"+1 215-555-1234\"",
+            "+1 215-555-1234",
+            "\"215.555.1234\"",
+        ];
+        assert_eq!(formats, expected);
+        // No duplicates, and no weak "+1AAA-" or parenthesised-dash forms remain.
+        let mut dedup = formats.clone();
+        dedup.sort();
+        dedup.dedup();
+        assert_eq!(dedup.len(), 10);
+        assert!(!formats.iter().any(|f| f.contains("+1215-") || f.starts_with("(215-")));
     }
 
     #[test]

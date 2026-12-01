@@ -1,3 +1,21 @@
+# 🔄 Migrating to 3.0.0 (beta)
+
+| 2.x | 3.0.0 |
+|-----|-------|
+| `reqwest` client, static/rotating User-Agent | `wreq` client with Chrome emulation (TLS/HTTP2/headers from one profile) |
+| `--random-ua` | removed (would contradict the emulated fingerprint) |
+| `-p` / `--people-search`, `--whitepages`, `--truepeoplesearch`, `--fastpeoplesearch`, `--thatsthem`, `--usphonebook` | removed — all five sites sit behind Cloudflare/CloudFront bot challenges |
+| Google: CSE API or HTML scraping fallback | Google: CSE API only (`GOOGLE_API_KEY` + `GOOGLE_SEARCH_ENGINE_ID`), skipped with a notice otherwise |
+| Formats `+1AAA-PPP-LLLL`, `"+1AAA-PPP-LLLL"`, `(AAA-PPP-LLLL)` | `+1AAAPPPLLLL` (E.164), `"+1 AAA-PPP-LLLL"`, `+1 AAA-PPP-LLLL` (still 10 formats) |
+| Quoted formats sent as `""..""` | Quoted formats sent unchanged; DuckDuckGo gets unquoted formats only |
+| Results: `title`, `snippet`, `source` | Results add `url` (JSON/CSV/TXT; Bing redirects unwrapped) |
+| Retries on block/CAPTCHA pages | Block pages logged once, engine skipped for remaining formats |
+| `-n` not always enforced | Results truncated to `-n` per engine |
+
+Building now needs cmake, clang and perl (wreq builds BoringSSL).
+
+---
+
 # 🔄 Migrating from Python to Rust
 
 This guide helps you transition from the Python version of TeleSpotter to the Rust version.

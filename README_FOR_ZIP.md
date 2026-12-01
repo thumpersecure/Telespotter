@@ -89,7 +89,7 @@ telespotter -n 10 5555551212
 ## 🔍 Features
 
 - ✅ Multi-engine search (Google, Bing, DuckDuckGo)
-- ✅ 4 phone format variations
+- ✅ 10 phone format variations
 - ✅ Name extraction with smart filtering
 - ✅ Location detection (states, cities, zip codes)
 - ✅ Pattern frequency analysis

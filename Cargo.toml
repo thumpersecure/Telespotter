@@ -1,6 +1,6 @@
 [package]
 name = "telespotter"
-version = "2.1.0"
+version = "3.0.0"
 edition = "2021"
 authors = ["Spin Apin <thumpersecure@github.com>"]
 description = "Phone number OSINT search tool for legal investigations - Multi-Engine Search"
@@ -15,8 +15,9 @@ path = "main.rs"
 # Async runtime
 tokio = { version = "1.35", features = ["full"] }
 
-# HTTP client
-reqwest = { version = "0.11", features = ["json", "gzip", "brotli"] }
+# HTTP client with browser emulation (TLS/HTTP2/header fingerprints)
+wreq = { version = "0.15.3", features = ["json", "gzip", "brotli", "deflate", "zstd"] }
+wreq-util = "0.1.0"
 
 # HTML parsing
 scraper = "0.18"
@@ -44,8 +45,8 @@ chrono = "0.4"
 # URL encoding
 urlencoding = "2.1"
 
-# Random number generation
-rand = "0.8"
+# Base64 (Bing redirect URL unwrapping)
+base64 = "0.22"
 
 [profile.release]
 opt-level = 3

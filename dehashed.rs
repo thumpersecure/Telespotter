@@ -49,7 +49,7 @@ fn field_to_string(v: &Option<serde_json::Value>) -> String {
 /// `Dehashed-Api-Key` header. The API key is read from the DEHASHED_API_KEY
 /// environment variable (same env-var pattern the Google module uses for its
 /// credentials). Returns an empty result set when the key is not configured.
-pub async fn search_with_config(phone: &str, client: &reqwest::Client) -> Result<Vec<SearchResult>> {
+pub async fn search_with_config(phone: &str, client: &wreq::Client) -> Result<Vec<SearchResult>> {
     let api_key = match env::var("DEHASHED_API_KEY") {
         Ok(k) if !k.trim().is_empty() => k,
         _ => return Ok(Vec::new()),
@@ -124,7 +124,7 @@ pub async fn search_with_config(phone: &str, client: &reqwest::Client) -> Result
             parts.join(" | ")
         };
 
-        results.push(SearchResult::new(title, snippet, "Dehashed".to_string()));
+        results.push(SearchResult::new(title, snippet, "Dehashed".to_string(), String::new()));
     }
 
     if results.is_empty() && total > 0 {
@@ -132,6 +132,7 @@ pub async fn search_with_config(phone: &str, client: &reqwest::Client) -> Result
             "Dehashed".to_string(),
             format!("{} record(s) reported but no displayable fields returned", total),
             "Dehashed".to_string(),
+            String::new(),
         ));
     }
 

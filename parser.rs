@@ -3,7 +3,9 @@ use regex::Regex;
 use std::collections::HashSet;
 
 lazy_static! {
-    static ref NAME_PATTERN: Regex = Regex::new(r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})\b").unwrap();
+    // Two or three capitalised words separated by a single space or tab (no
+    // newlines, so headings/menus on separate lines don't merge into "names").
+    static ref NAME_PATTERN: Regex = Regex::new(r"\b([A-Z][a-z]+(?:[ \t][A-Z][a-z]+){1,2})\b").unwrap();
     static ref STATE_PATTERN: Regex = Regex::new(
         r"\b(AL|AK|AZ|AR|CA|CO|CT|DC|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b"
     ).unwrap();
@@ -74,6 +76,28 @@ lazy_static! {
         set
     };
 
+    /// Common two-word capitalised phrases that are not names. Matched
+    /// case-insensitively against every adjacent word pair of a candidate.
+    static ref NON_NAME_PAIRS: HashSet<&'static str> = [
+        "contact us", "about us", "merry christmas", "happy new", "new year",
+        "area code", "privacy policy", "terms of", "of use", "of service",
+        "sign in", "sign up", "log in", "phone number", "phone numbers",
+        "reverse phone", "phone lookup", "cell phone", "caller id",
+        "who called", "who is", "people search", "public records",
+        "background check", "customer service", "read more", "learn more",
+        "click here", "see more", "find out", "get started", "all rights",
+        "rights reserved", "home page", "main menu", "skip to", "my account",
+        "help center", "frequently asked", "asked questions", "united states",
+        "new york", "los angeles", "san francisco", "real estate",
+        "white pages", "yellow pages", "toll free", "spam call", "spam calls",
+        "scam call", "robo call", "last updated", "posted by", "related searches",
+        "next page", "previous page", "full name", "first name", "last name",
+        "date of", "of birth", "more info", "view details", "view profile",
+        "free trial", "best match", "our team", "the best", "in the", "of the",
+    ]
+    .into_iter()
+    .collect();
+
     static ref US_STATES: Vec<(&'static str, &'static str)> = vec![
         ("AL", "Alabama"),
         ("AK", "Alaska"),
@@ -136,14 +160,29 @@ pub fn extract_names(text: &str) -> Vec<String> {
         if let Some(name_match) = cap.get(1) {
             let name = name_match.as_str();
             
-            // Filter out excluded words and single-word names
-            if !EXCLUDED_WORDS.contains(name) && name.split_whitespace().count() >= 2 {
+            if is_plausible_name(name) {
                 names.push(name.to_string());
             }
         }
     }
 
     names
+}
+
+/// Reject candidates that are excluded phrases, contain an excluded single
+/// word (e.g. "Phone", "Search"), or contain a known non-name word pair.
+fn is_plausible_name(name: &str) -> bool {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    if words.len() < 2 || EXCLUDED_WORDS.contains(name) {
+        return false;
+    }
+    if words.iter().any(|w| EXCLUDED_WORDS.contains(w)) {
+        return false;
+    }
+    !words.windows(2).any(|pair| {
+        let key = format!("{} {}", pair[0], pair[1]).to_lowercase();
+        NON_NAME_PAIRS.contains(key.as_str())
+    })
 }
 
 pub fn extract_locations(text: &str) -> Vec<String> {
@@ -285,5 +324,20 @@ mod tests {
         // New York and United States are in EXCLUDED_WORDS
         assert!(!names.contains(&"New York".to_string()));
         assert!(!names.contains(&"United States".to_string()));
+    }
+
+    #[test]
+    fn test_stoplist_filters_non_names() {
+        let text = "Contact Us. Merry Christmas! Area Code lookup. Privacy Policy. \
+                    Terms Of Use. Sign In. Phone Number. Reverse Phone. Owner: Mary Jones.";
+        let names = extract_names(text);
+        assert_eq!(names, vec!["Mary Jones".to_string()]);
+    }
+
+    #[test]
+    fn test_names_do_not_span_lines() {
+        let names = extract_names("Search Results\nJohn Smith");
+        assert!(names.contains(&"John Smith".to_string()));
+        assert!(!names.iter().any(|n| n.contains('\n')));
     }
 }

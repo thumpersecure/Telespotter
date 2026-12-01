@@ -124,37 +124,39 @@ telespotter -s -n 15 2155551234
    ██║   ██╔══╝  ██║     ██╔══╝  ╚════██║██╔═══╝ ██║   ██║   ██║   
    ██║   ███████╗███████╗███████╗███████║██║     ╚██████╔╝   ██║   
    ╚═╝   ╚══════╝╚══════╝╚══════╝╚══════╝╚═╝      ╚═════╝    ╚═╝   
-                                                         version 2.0
+                                                         version 3.0.0 (beta)
 
 Generating search formats...
-Generated 4 search format variations
+Generated 10 search format variations
 
-[1/4] Searching: 555-555-1212
-  → Searching Google... (8 results)
-  → Searching Bing... (5 results)
-  → Searching DuckDuckGo... (4 results)
+[1/10] Searching: 555-555-1212
+  → Google: 8 results
+  → Bing: 5 results
+  → DuckDuckGo: 4 results
   ✓ Total: 17 results for this format
   ⏳ Waiting 3 seconds...
 
-[2/4] Searching: (555) 555-1212
-  → Searching Google... (7 results)
-  → Searching Bing... (6 results)
-  → Searching DuckDuckGo... (3 results)
+[2/10] Searching: 5555551212
+  → Google: 7 results
+  → Bing: 6 results
+  → DuckDuckGo: 3 results
   ✓ Total: 16 results for this format
   ⏳ Waiting 3 seconds...
 
-[3/4] Searching: 5555551212
-  → Searching Google... (6 results)
-  → Searching Bing... (4 results)
-  → Searching DuckDuckGo... (5 results)
+[3/10] Searching: (555) 555-1212
+  → Google: 6 results
+  → Bing: 4 results
+  → DuckDuckGo: 5 results
   ✓ Total: 15 results for this format
   ⏳ Waiting 3 seconds...
 
-[4/4] Searching: 1 555-555-1212
-  → Searching Google... (5 results)
-  → Searching Bing... (3 results)
-  → Searching DuckDuckGo... (4 results)
+[4/10] Searching: +15555551212
+  → Google: 5 results
+  → Bing: 3 results
+  → DuckDuckGo: 4 results
   ✓ Total: 12 results for this format
+
+[... formats 5-10; quoted formats skip DuckDuckGo ...]
 
 Analyzing patterns across all results...
 
@@ -216,9 +218,15 @@ No locations detected in search results
   "phone_number": "5555551212",
   "search_formats": [
     "555-555-1212",
-    "(555) 555-1212",
     "5555551212",
-    "1 555-555-1212"
+    "(555) 555-1212",
+    "+15555551212",
+    "\"555-555-1212\"",
+    "\"5555551212\"",
+    "\"(555) 555-1212\"",
+    "\"+1 555-555-1212\"",
+    "+1 555-555-1212",
+    "\"555.555.1212\""
   ],
   "results": {
     "555-555-1212": [
@@ -335,17 +343,13 @@ telespotter 123
 
 ## Advanced Usage
 
-### Custom user agent (requires code modification)
-Edit `src/search.rs`:
+### Change the emulated browser (requires code modification)
+Since 3.0.0 the HTTP client is `wreq` with Chrome emulation; TLS, HTTP/2 and
+headers (including the User-Agent) come from one profile. Edit `search.rs`:
 ```rust
-pub fn create_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .user_agent("YourCustomAgent/1.0")
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .unwrap()
-}
+pub const EMULATION_PROFILE: Emulation = Emulation::Chrome137;
 ```
+Don't set a separate User-Agent — it would contradict the emulated fingerprint.
 
 ### Adjust rate limiting (requires code modification)
 Edit `src/main.rs`:
